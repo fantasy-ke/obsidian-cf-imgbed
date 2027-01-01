@@ -12,6 +12,28 @@ interface UploadRuntimeConfig {
 	backupPath: string;
 }
 
+export function normalizeBaseUrl(url: string): string {
+	return url.trim().replace(/\/+$/, '');
+}
+
+export function normalizeApiBaseUrl(apiUrl: string): string {
+	return normalizeBaseUrl(apiUrl).replace(/\/upload$/i, '');
+}
+
+export function buildUploadUrl(apiUrl: string, params: URLSearchParams): string {
+	return `${normalizeApiBaseUrl(apiUrl)}/upload?${params.toString()}`;
+}
+
+export function buildReturnUrl(baseUrl: string, src: string): string {
+	const trimmedSrc = src.trim();
+	if (/^https?:\/\//i.test(trimmedSrc)) {
+		return trimmedSrc;
+	}
+	const normalizedBase = normalizeBaseUrl(baseUrl);
+	const normalizedSrc = trimmedSrc.startsWith('/') ? trimmedSrc : `/${trimmedSrc}`;
+	return `${normalizedBase}${normalizedSrc}`;
+}
+
 export class UploadService {
 	private i18n = new I18n(resolveLanguage(getLanguage()));
 
@@ -48,7 +70,7 @@ export class UploadService {
 	): Promise<string | null> {
 		this.syncLanguage();
 
-		if (!this.settings.apiUrl || (!this.settings.authCode && !this.settings.apiToken)) {
+		if (!normalizeApiBaseUrl(this.settings.apiUrl) || (!this.settings.authCode && !this.settings.apiToken)) {
 			if (options.showErrorNotice !== false) {
 				new Notice(this.i18n.t('notices.uploadConfigRequired'));
 			}
@@ -126,8 +148,10 @@ export class UploadService {
 					return src;
 				} else {
 					// 默认格式，需要拼接基础 URL（优先使用自定义前缀，否则回退到 API URL）
-					const baseUrl = this.settings.customReturnBaseUrl?.trim() || this.settings.apiUrl;
-					return `${baseUrl}${src}`;
+					const baseUrl = this.settings.customReturnBaseUrl?.trim()
+						? normalizeBaseUrl(this.settings.customReturnBaseUrl)
+						: normalizeApiBaseUrl(this.settings.apiUrl);
+					return buildReturnUrl(baseUrl, src);
 				}
 			} else {
 				throw new Error(this.i18n.t('errors.serverResponseInvalid'));
@@ -271,7 +295,7 @@ export class UploadService {
 		const boundary = '----WebKitFormBoundary' + Math.random().toString(36).substring(2);
 		const body = await this.buildMultipartBody(boundary, fields);
 		const response = await requestUrl({
-			url: `${this.settings.apiUrl}/upload?${params.toString()}`,
+			url: buildUploadUrl(this.settings.apiUrl, params),
 			method: 'POST',
 			body: body.buffer,
 			headers: this.getHeaders(boundary)
